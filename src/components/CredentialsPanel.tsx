@@ -1,84 +1,112 @@
 import { useState } from 'react';
 import type { FormEvent } from 'react';
 import type { Credentials } from '../types';
+import { Modal } from './Modal';
 
 interface Props {
-  isOpen: boolean;
-  isConnected: boolean;
+  /** auth — вход, settings — настройки подключённого аккаунта. */
+  mode: 'auth' | 'settings';
+  idInstance?: string;
   onClose: () => void;
-  onConnect: (creds: Credentials) => void;
+  /** Возвращает текст ошибки или null, если подключение удалось. */
+  onConnect: (credentials: Credentials) => Promise<string | null>;
   onDisconnect: () => void;
 }
 
-export function CredentialsPanel({ isOpen, isConnected, onClose, onConnect, onDisconnect }: Props) {
-  const [idInstance, setIdInstance] = useState('');
-  const [apiTokenInstance, setApiTokenInstance] = useState('');
+export function CredentialsPanel({ mode, idInstance = '', onClose, onConnect, onDisconnect }: Props) {
+  const [fieldId, setFieldId] = useState('');
+  const [token, setToken] = useState('');
   const [error, setError] = useState<string | null>(null);
+  const [isConnecting, setIsConnecting] = useState(false);
 
-  const handleSubmit = (e: FormEvent) => {
-    e.preventDefault();
-    if (!idInstance.trim() || !apiTokenInstance.trim()) {
-      setError('Заполните idInstance и apiTokenInstance');
-      return;
-    }
-    setError(null);
-    onConnect({ idInstance: idInstance.trim(), apiTokenInstance: apiTokenInstance.trim() });
-  };
-
-  if (!isOpen) return null;
-
-  return (
-    <div className="modal-overlay">
-      <div className="modal">
-        <div className="modal-header">
-          <h2>{isConnected ? 'Настройки GREEN-API' : 'Вход в GREEN-API'}</h2>
-          <button className="modal-close" onClick={onClose} aria-label="Закрыть">
-            ×
+  if (mode === 'settings') {
+    return (
+      <Modal title="Настройки" onClose={onClose}>
+        <dl className="settings-list">
+          <dt>idInstance</dt>
+          <dd>{idInstance}</dd>
+          <dt>Мессенджер</dt>
+          <dd>MAX через GREEN-API</dd>
+        </dl>
+        <div className="modal-actions">
+          <button type="button" className="btn btn-secondary" onClick={onClose}>
+            Закрыть
+          </button>
+          <button type="button" className="btn btn-danger" onClick={onDisconnect}>
+            Выйти
           </button>
         </div>
+        <p className="hint">После выхода учётные данные и история чатов удаляются из этого браузера.</p>
+      </Modal>
+    );
+  }
 
-        <form onSubmit={handleSubmit}>
-          <label className="field">
-            <span>idInstance</span>
-            <input
-              type="text"
-              value={idInstance}
-              onChange={(e) => setIdInstance(e.target.value)}
-              placeholder="123456789"
-              autoComplete="off"
-            />
-          </label>
+  const handleSubmit = async (event: FormEvent) => {
+    event.preventDefault();
 
-          <label className="field">
-            <span>apiTokenInstance</span>
-            <input
-              type="password"
-              value={apiTokenInstance}
-              onChange={(e) => setApiTokenInstance(e.target.value)}
-              placeholder="ваш токен"
-              autoComplete="off"
-            />
-          </label>
+    const credentials: Credentials = { idInstance: fieldId.trim(), apiTokenInstance: token.trim() };
+    if (!/^\d+$/.test(credentials.idInstance)) {
+      setError('idInstance — это число из личного кабинета GREEN-API');
+      return;
+    }
+    if (!credentials.apiTokenInstance) {
+      setError('Заполните apiTokenInstance');
+      return;
+    }
 
-          {error && <div className="form-error">{error}</div>}
+    setIsConnecting(true);
+    const message = await onConnect(credentials);
+    setIsConnecting(false);
+    if (message) setError(message);
+  };
 
-          <div className="modal-actions">
-            {isConnected ? (
-              <button type="button" className="btn btn-danger" onClick={onDisconnect}>
-                Выйти
-              </button>
-            ) : (
-              <button type="submit" className="btn btn-primary">
-                Подключиться
-              </button>
-            )}
+  return (
+    <Modal title="Вход в GREEN-API" onClose={onClose}>
+      <form onSubmit={handleSubmit}>
+        <label className="field">
+          <span>idInstance</span>
+          <input
+            type="text"
+            inputMode="numeric"
+            value={fieldId}
+            onChange={(e) => setFieldId(e.target.value)}
+            placeholder="1234567890"
+            autoComplete="off"
+            autoFocus
+          />
+        </label>
+
+        <label className="field">
+          <span>apiTokenInstance</span>
+          <input
+            type="password"
+            value={token}
+            onChange={(e) => setToken(e.target.value)}
+            placeholder="Токен инстанса"
+            autoComplete="off"
+          />
+        </label>
+
+        {error && (
+          <div className="form-error" role="alert">
+            {error}
           </div>
-        </form>
+        )}
 
-        <p className="hint">
-          Учётные данные из личного кабинета GREEN-API: idInstance и apiTokenInstance.
-        </p>
-      </div>
-    </div>
+        <div className="modal-actions">
+          <button type="submit" className="btn btn-primary" disabled={isConnecting}>
+            {isConnecting ? 'Подключаемся…' : 'Подключиться'}
+          </button>
+        </div>
+      </form>
+
+      <p className="hint">
+        Оба значения — в личном кабинете{' '}
+        <a href="https://console.green-api.com" target="_blank" rel="noopener noreferrer">
+          console.green-api.com
+        </a>
+        , в карточке инстанса.
+      </p>
+    </Modal>
   );
 }

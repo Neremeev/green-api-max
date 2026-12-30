@@ -1,5 +1,6 @@
-import type { Contact, Message } from '../types';
+const DAY_MS = 86_400_000;
 
+/** Оставляет только цифры и приводит российский номер к виду 7XXXXXXXXXX. */
 export function normalizePhone(raw: string): string {
   let phone = raw.replace(/\D/g, '');
 
@@ -13,10 +14,7 @@ export function normalizePhone(raw: string): string {
   return phone;
 }
 
-export function toChatId(phone: string): string {
-  return `${phone}@c.us`;
-}
-
+/** Маска «+7 (900) 123-45-67» для поля ввода — и для показа номера в списке. */
 export function formatPhoneMask(value: string): string {
   const digits = value.replace(/\D/g, '');
 
@@ -38,6 +36,17 @@ export function formatPhoneMask(value: string): string {
   return result;
 }
 
+function startOfDay(timestamp: number): number {
+  const date = new Date(timestamp);
+  date.setHours(0, 0, 0, 0);
+  return date.getTime();
+}
+
+function isSameDay(a: number, b: number): boolean {
+  return startOfDay(a) === startOfDay(b);
+}
+
+/** «14:10» — время сообщения в ленте. */
 export function formatTime(timestamp: number): string {
   const d = new Date(timestamp);
   const hh = String(d.getHours()).padStart(2, '0');
@@ -45,12 +54,38 @@ export function formatTime(timestamp: number): string {
   return `${hh}:${mm}`;
 }
 
-export function highlight(text: string, query: string): { text: string; match: boolean }[] | null {
+/** Время последнего сообщения в списке чатов: сегодня — «14:10», иначе «17 дек.». */
+export function formatListTime(timestamp: number, now = Date.now()): string {
+  if (isSameDay(timestamp, now)) return formatTime(timestamp);
+
+  const d = new Date(timestamp);
+  const sameYear = d.getFullYear() === new Date(now).getFullYear();
+  return d.toLocaleDateString('ru-RU', sameYear ? { day: 'numeric', month: 'short' } : { day: 'numeric', month: 'numeric', year: 'numeric' });
+}
+
+/** Разделитель между днями в ленте: «Сегодня», «Вчера», «17 декабря». */
+export function formatDayLabel(timestamp: number, now = Date.now()): string {
+  const daysAgo = Math.round((startOfDay(now) - startOfDay(timestamp)) / DAY_MS);
+  if (daysAgo === 0) return 'Сегодня';
+  if (daysAgo === 1) return 'Вчера';
+
+  const d = new Date(timestamp);
+  const sameYear = d.getFullYear() === new Date(now).getFullYear();
+  return d.toLocaleDateString('ru-RU', sameYear ? { day: 'numeric', month: 'long' } : { day: 'numeric', month: 'long', year: 'numeric' });
+}
+
+export interface TextFragment {
+  text: string;
+  match: boolean;
+}
+
+/** Делит текст на куски «совпало / не совпало» для подсветки поиска. null — запроса нет. */
+export function highlight(text: string, query: string): TextFragment[] | null {
   const q = query.trim().toLowerCase();
   if (!q) return null;
 
   const lower = text.toLowerCase();
-  const result: { text: string; match: boolean }[] = [];
+  const result: TextFragment[] = [];
   let i = 0;
 
   while (i < text.length) {
@@ -69,18 +104,29 @@ export function highlight(text: string, query: string): { text: string; match: b
   return result.length > 0 ? result : null;
 }
 
-export function upsertMessage(contacts: Contact[], chatId: string, msg: Message): Contact[] {
-  return contacts.map((c) => {
-    if (c.phone !== chatId) return c;
+export interface TextToken {
+  text: string;
+  /** Адрес из текста сообщения — показываем ссылкой. */
+  href?: string;
+}
 
-    const existingIndex = c.messages.findIndex((m) => m.id === msg.id);
+const URL_PATTERN = /https?:\/\/[^\s<>"']+|www\.[^\s<>"']+/gi;
 
-    if (existingIndex >= 0) {
-      const next = [...c.messages];
-      next[existingIndex] = msg;
-      return { ...c, messages: next };
-    }
+/** Находит адреса в тексте сообщения. */
+export function linkify(text: string): TextToken[] {
+  const tokens: TextToken[] = [];
+  let cursor = 0;
 
-    return { ...c, messages: [...c.messages, msg] };
-  });
+  for (const match of text.matchAll(URL_PATTERN)) {
+    const raw = match[0];
+    const url = raw.replace(/[.,;:!?)\]]+$/, '');
+    const start = match.index ?? 0;
+
+    if (start > cursor) tokens.push({ text: text.slice(cursor, start) });
+    tokens.push({ text: url, href: url.startsWith('www.') ? `https://${url}` : url });
+    cursor = start + url.length;
+  }
+  if (cursor < text.length) tokens.push({ text: text.slice(cursor) });
+
+  return tokens;
 }

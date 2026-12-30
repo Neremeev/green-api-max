@@ -1,17 +1,15 @@
-import type { Message } from '../types';
+import type { Message, MessageStatus } from '../types';
 
-export function createMessage(
-  chatId: string,
-  text: string,
-  fromMe: boolean,
-  status: Message['status']
-): Message {
+let counter = 0;
+
+/** Сообщение, которое создали мы, — пока без idMessage, он придёт от GREEN-API. */
+export function createMessage(text: string, fromMe: boolean, status: MessageStatus, timestamp = Date.now()): Message {
+  counter += 1;
   return {
-    id: `local-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
-    chatId,
+    id: `local-${timestamp}-${counter}-${Math.random().toString(36).slice(2, 8)}`,
     text,
     fromMe,
-    timestamp: Date.now(),
+    timestamp,
     status,
   };
 }

@@ -1,18 +1,21 @@
+import { ChatsIcon } from './icons';
+
 interface Props {
-  onNewChat: () => void;
-  hint?: string;
+  hint: string;
+  actionLabel: string;
+  onAction: () => void;
 }
 
-export function EmptyState({ onNewChat, hint }: Props) {
+export function EmptyState({ hint, actionLabel, onAction }: Props) {
   return (
     <div className="empty-state">
-      <div className="empty-icon">💬</div>
+      <div className="empty-icon" aria-hidden="true">
+        <ChatsIcon size={30} />
+      </div>
       <h2 className="empty-title">Мессенджер</h2>
-      <p className="empty-hint">
-        {hint ?? 'Создайте чат, чтобы начать общаться'}
-      </p>
-      <button className="btn btn-primary" onClick={onNewChat}>
-        Начать чат
+      <p className="empty-hint">{hint}</p>
+      <button type="button" className="btn btn-primary" onClick={onAction}>
+        {actionLabel}
       </button>
     </div>
   );

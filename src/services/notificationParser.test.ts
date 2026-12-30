@@ -1,82 +1,154 @@
 import { describe, expect, it } from 'vitest';
-import { parseNotification } from './notificationParser';
 import type { NotificationBody } from '../types';
+import { parseNotification } from './notificationParser';
 
-describe('parseNotification', () => {
-  it('возвращает null для не-сообщений', () => {
-    const body = { typeWebhook: 'messageReceipt' } as NotificationBody;
-    expect(parseNotification(body)).toBeNull();
-  });
+/** Пример входящего уведомления из документации GREEN-API для MAX. */
+const DOCS_EXAMPLE: NotificationBody = {
+  typeWebhook: 'incomingMessageReceived',
+  timestamp: 1763115112,
+  idMessage: '126543123451133331119',
+  senderData: {
+    chatId: '10000000',
+    chatName: 'Ходабрыш Пробешёлов',
+    chatType: 'user',
+    sender: '10000000',
+    senderContactName: 'Ходабрыш Пробешёлов',
+    senderPhoneNumber: 79876543210,
+  },
+  messageData: { typeMessage: 'textMessage', textMessageData: { textMessage: 'Привет от Green-API!' } },
+};
 
-  it('парсит входящее текстовое сообщение', () => {
-    const body: NotificationBody = {
-      typeWebhook: 'incomingMessageReceived',
-      idMessage: '123',
-      timestamp: 1790332349,
-      senderData: { chatId: '79279791116@c.us', chatName: 'Николай' },
-      messageData: {
-        typeMessage: 'textMessage',
-        textMessageData: { textMessage: 'Привет' },
+function patched(patches: { senderData?: Partial<NotificationBody['senderData']>; messageData?: NotificationBody['messageData'] }): NotificationBody {
+  return { ...DOCS_EXAMPLE, ...patches, senderData: { ...DOCS_EXAMPLE.senderData, ...patches.senderData } };
+}
+
+describe('parseNotification: сообщения', () => {
+  it('входящее сообщение — по примеру из документации', () => {
+    const event = parseNotification(DOCS_EXAMPLE);
+
+    expect(event).toEqual({
+      type: 'message',
+      direction: 'incoming',
+      chatId: '10000000',
+      phone: '79876543210',
+      name: 'Ходабрыш Пробешёлов',
+      message: {
+        id: expect.any(String),
+        idMessage: '126543123451133331119',
+        text: 'Привет от Green-API!',
+        fromMe: false,
+        timestamp: 1763115112000,
+        status: 'sent',
       },
-    };
-
-    const parsed = parseNotification(body);
-    expect(parsed).not.toBeNull();
-    expect(parsed!.message.text).toBe('Привет');
-    expect(parsed!.message.fromMe).toBe(false);
-    expect(parsed!.message.chatId).toBe('79279791116');
-    expect(parsed!.contact.phone).toBe('79279791116');
-    expect(parsed!.contact.name).toBe('Николай');
+    });
   });
 
-  it('парсит исходящее сообщение как fromMe=true', () => {
-    const body: NotificationBody = {
-      typeWebhook: 'outgoingMessageReceived',
-      idMessage: '456',
-      timestamp: 1790332349,
-      senderData: { chatId: '196998690', chatName: 'Николай', senderPhoneNumber: 79279791116 },
-      messageData: { typeMessage: 'textMessage', textMessageData: { textMessage: 'Роооор' } },
-    };
+  it('использует внутренний id чата как есть — не выдумывает из него телефон', () => {
+    const event = parseNotification(patched({ senderData: { chatId: '196998690@c.us', senderPhoneNumber: undefined } }));
 
-    const parsed = parseNotification(body);
-    expect(parsed).not.toBeNull();
-    expect(parsed!.message.fromMe).toBe(true);
-    expect(parsed!.message.text).toBe('Роооор');
+    expect(event).toMatchObject({ type: 'message', chatId: '196998690@c.us', phone: undefined });
   });
 
-  it('извлекает текст из buttonsMessage', () => {
-    const body: NotificationBody = {
-      typeWebhook: 'incomingMessageReceived',
-      timestamp: 1790332349,
-      senderData: { chatId: '272401907', chatName: 'бот' },
-      messageData: {
-        typeMessage: 'buttonsMessage',
-        buttonsMessage: { contentText: 'Выберите инструмент' },
-      },
-    };
+  it('сообщение с телефона — наше, номер отправителя не считается собеседником', () => {
+    const event = parseNotification({ ...DOCS_EXAMPLE, typeWebhook: 'outgoingMessageReceived' });
 
-    const parsed = parseNotification(body);
-    expect(parsed).not.toBeNull();
-    expect(parsed!.message.text).toBe('Выберите инструмент');
-    expect(parsed!.message.chatId).toBe('272401907');
+    expect(event).toMatchObject({ type: 'message', direction: 'outgoing', message: { fromMe: true }, phone: undefined });
   });
 
-  it('возвращает null если нет текста', () => {
-    const body: NotificationBody = {
-      typeWebhook: 'incomingMessageReceived',
-      senderData: { chatId: '79279791116@c.us' },
-      messageData: { typeMessage: 'imageMessage' },
-    };
+  it.each(['outgoingAPIMessageReceived', 'outgoingAPIMessage'])('сообщение через API (%s) — наше', (typeWebhook) => {
+    const event = parseNotification({ ...DOCS_EXAMPLE, typeWebhook });
 
-    expect(parseNotification(body)).toBeNull();
+    expect(event).toMatchObject({ type: 'message', direction: 'outgoingApi', message: { fromMe: true } });
   });
 
-  it('возвращает null если нет chatId', () => {
-    const body: NotificationBody = {
-      typeWebhook: 'incomingMessageReceived',
-      messageData: { typeMessage: 'textMessage', textMessageData: { textMessage: 'привет' } },
-    };
+  it('сообщение с URL: берёт текст из extendedTextMessageData', () => {
+    const event = parseNotification(
+      patched({ messageData: { typeMessage: 'extendedTextMessage', extendedTextMessageData: { text: 'Смотри https://example.com' } } }),
+    );
 
-    expect(parseNotification(body)).toBeNull();
+    expect(event).toMatchObject({ type: 'message', message: { text: 'Смотри https://example.com' } });
+  });
+
+  it.each([
+    ['stickerMessage', '[Стикер]'],
+    ['imageMessage', '[Фото]'],
+    ['audioMessage', '[Аудиосообщение]'],
+    ['pollMessage', '[Опрос]'],
+  ])('не-текст (%s) показывает заглушкой', (typeMessage, placeholder) => {
+    const event = parseNotification(patched({ messageData: { typeMessage } }));
+
+    expect(event).toMatchObject({ type: 'message', message: { text: placeholder } });
+  });
+
+  it('неизвестный тип без текста пропускает', () => {
+    expect(parseNotification(patched({ messageData: { typeMessage: 'hologramMessage' } }))).toBeNull();
+  });
+
+  it('без chatId пропускает', () => {
+    expect(parseNotification({ ...DOCS_EXAMPLE, senderData: undefined })).toBeNull();
+  });
+
+  it('в группе номер отправителя не становится номером чата', () => {
+    const event = parseNotification(patched({ senderData: { chatId: '-10000000000000', chatType: 'group' } }));
+
+    expect(event).toMatchObject({ type: 'message', chatId: '-10000000000000', phone: undefined });
+  });
+
+  it('принимает номер отправителя строкой и приводит 8 к 7', () => {
+    const event = parseNotification(patched({ senderData: { senderPhoneNumber: '89876543210' } }));
+
+    expect(event).toMatchObject({ phone: '79876543210' });
+  });
+});
+
+describe('parseNotification: статусы и состояние', () => {
+  it('доставлено и прочитано', () => {
+    const delivered = parseNotification({ typeWebhook: 'outgoingMessageStatus', chatId: '10000000', idMessage: '115054415', status: 'delivered' });
+    const read = parseNotification({ typeWebhook: 'outgoingMessageStatus', idMessage: '115054415', status: 'read' });
+
+    expect(delivered).toEqual({ type: 'status', idMessage: '115054415', status: 'delivered' });
+    expect(read).toEqual({ type: 'status', idMessage: '115054415', status: 'read' });
+  });
+
+  it('сбой доставки — ошибка с пояснением GREEN-API', () => {
+    const event = parseNotification({
+      typeWebhook: 'outgoingMessageStatus',
+      idMessage: '115054415',
+      status: 'suspended',
+      suspendedType: 'shadow',
+      description: 'Instance is suspended, sending to a new chat is not allowed',
+    } as NotificationBody);
+
+    expect(event).toEqual({
+      type: 'status',
+      idMessage: '115054415',
+      status: 'error',
+      error: 'Сообщение не доставлено: Instance is suspended, sending to a new chat is not allowed',
+    });
+  });
+
+  it('сбой без пояснения — короткая ошибка', () => {
+    expect(parseNotification({ typeWebhook: 'outgoingMessageStatus', idMessage: '1', status: 'failed' })).toEqual({
+      type: 'status',
+      idMessage: '1',
+      status: 'error',
+      error: 'Сообщение не доставлено.',
+    });
+  });
+
+  it('неизвестный статус и статус без idMessage пропускает', () => {
+    expect(parseNotification({ typeWebhook: 'outgoingMessageStatus', idMessage: '1', status: 'queued' })).toBeNull();
+    expect(parseNotification({ typeWebhook: 'outgoingMessageStatus', status: 'read' })).toBeNull();
+  });
+
+  it('смена состояния инстанса', () => {
+    expect(parseNotification({ typeWebhook: 'stateInstanceChanged', stateInstance: 'notAuthorized' })).toEqual({
+      type: 'state',
+      stateInstance: 'notAuthorized',
+    });
+  });
+
+  it.each(['incomingCall', 'quotaExceeded', 'outgoingStoryStatus', ''])('сервисное уведомление %s пропускает', (typeWebhook) => {
+    expect(parseNotification({ typeWebhook })).toBeNull();
   });
 });

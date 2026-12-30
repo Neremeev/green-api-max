@@ -1,28 +1,28 @@
-import type { Contact } from '../types';
+import type { Message } from '../types';
+import type { Chat } from '../hooks/useChat';
 import { useMessageSearch } from '../hooks/useMessageSearch';
 import { ChatHeader } from './chat/ChatHeader';
-import { MessageSearch } from './chat/MessageSearch';
-import { MessageList } from './chat/MessageList';
 import { Composer } from './chat/Composer';
-
-interface UseChatShape {
-  activeChat: Contact | null;
-  isConnected: boolean;
-  sendMessage: (text: string) => void;
-}
+import { MessageList } from './chat/MessageList';
+import { MessageSearch } from './chat/MessageSearch';
 
 interface Props {
-  chat: UseChatShape;
+  chat: Chat;
 }
 
-export function ChatWindow({ chat }: Props) {
-  const messages = chat.activeChat?.messages ?? [];
+const NO_MESSAGES: Message[] = [];
 
+/** Открытый чат: шапка, поиск, лента, поле ввода. */
+export function ChatWindow({ chat }: Props) {
+  const contact = chat.activeChat;
+  const messages = contact?.messages ?? NO_MESSAGES;
   const search = useMessageSearch({ messages });
+
+  if (!contact) return null;
 
   return (
     <div className="chat-window">
-      <ChatHeader activeChat={chat.activeChat} onSearchOpen={search.open} />
+      <ChatHeader contact={contact} onSearchOpen={search.open} />
 
       {search.isSearchOpen && (
         <MessageSearch
@@ -37,15 +37,22 @@ export function ChatWindow({ chat }: Props) {
       )}
 
       <MessageList
-        activeChat={chat.activeChat}
+        messages={messages}
         query={search.query}
         currentIdx={search.currentIdx}
         matchIds={search.matchIds}
         hasQuery={search.hasQuery}
         isSearchOpen={search.isSearchOpen}
+        onRetry={(messageId) => {
+          chat.retryMessage(contact.chatId, messageId);
+        }}
       />
 
-      <Composer onSend={chat.sendMessage} />
+      <Composer
+        onSend={(text) => {
+          chat.sendMessage(contact.chatId, text);
+        }}
+      />
     </div>
   );
 }

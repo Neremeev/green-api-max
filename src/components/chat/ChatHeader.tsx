@@ -1,21 +1,25 @@
 import type { Contact } from '../../types';
-import { PersonIcon, SearchIcon } from '../icons';
+import { contactPhoneLabel, contactTitle } from '../../utils/contacts';
+import { Avatar } from '../Avatar';
+import { SearchIcon } from '../icons';
 
 interface Props {
-  activeChat: Contact | null;
+  contact: Contact;
   onSearchOpen: () => void;
 }
 
-export function ChatHeader({ activeChat, onSearchOpen }: Props) {
+export function ChatHeader({ contact, onSearchOpen }: Props) {
+  const phone = contact.name ? contactPhoneLabel(contact) : undefined;
+
   return (
     <div className="chat-window-header">
-      <div className="avatar">
-        <PersonIcon size={20} />
-      </div>
+      <Avatar id={contact.chatId} size={36} iconSize={20} />
       <div className="chat-window-title">
-        {activeChat?.name ? activeChat.name : `+${activeChat?.phone}`}
+        <span className="chat-window-name">{contactTitle(contact)}</span>
+        {phone && <span className="chat-window-subtitle">{phone}</span>}
       </div>
       <button
+        type="button"
         className="icon-btn"
         title="Поиск по сообщениям"
         onClick={onSearchOpen}

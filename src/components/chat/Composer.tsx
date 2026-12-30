@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import type { FormEvent } from 'react';
+import { SendIcon } from '../icons';
 
 interface Props {
   onSend: (text: string) => void;
@@ -7,10 +8,12 @@ interface Props {
 
 export function Composer({ onSend }: Props) {
   const [text, setText] = useState('');
+  const canSend = text.trim().length > 0;
 
-  const handleSubmit = (e: FormEvent) => {
-    e.preventDefault();
-    if (!text.trim()) return;
+  const handleSubmit = (event: FormEvent) => {
+    event.preventDefault();
+    if (!canSend) return;
+
     onSend(text);
     setText('');
   };
@@ -22,10 +25,18 @@ export function Composer({ onSend }: Props) {
         type="text"
         value={text}
         onChange={(e) => setText(e.target.value)}
-        placeholder="Введите сообщение"
+        placeholder="Сообщение"
+        aria-label="Сообщение"
+        autoComplete="off"
       />
-      <button type="submit" className="btn btn-primary" disabled={!text.trim()}>
-        Отправить
+      <button
+        type="submit"
+        className="composer-send"
+        disabled={!canSend}
+        aria-label="Отправить сообщение"
+        title="Отправить"
+      >
+        <SendIcon size={18} />
       </button>
     </form>
   );

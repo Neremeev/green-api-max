@@ -24,12 +24,13 @@ export function useMessageSearch({ messages }: Options) {
     setCurrentIdx(0);
   };
 
+  // Без совпадений остаёмся на нуле: 0 % 0 дал бы NaN
   const goPrev = () => {
-    setCurrentIdx((i) => (i - 1 + total) % total);
+    setCurrentIdx((i) => (total > 0 ? (i - 1 + total) % total : 0));
   };
 
   const goNext = () => {
-    setCurrentIdx((i) => (i + 1) % total);
+    setCurrentIdx((i) => (total > 0 ? (i + 1) % total : 0));
   };
 
   const open = () => setIsSearchOpen(true);

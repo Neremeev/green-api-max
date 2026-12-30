@@ -1,66 +1,89 @@
 import { useState } from 'react';
-import { useChat } from './hooks/useChat';
-import { CredentialsPanel } from './components/CredentialsPanel';
-import { Sidebar } from './components/Sidebar';
+import { AppBanner } from './components/AppBanner';
 import { ChatWindow } from './components/ChatWindow';
+import { CredentialsPanel } from './components/CredentialsPanel';
 import { EmptyState } from './components/EmptyState';
+import { NavRail } from './components/NavRail';
 import { NewChatModal } from './components/NewChatModal';
+import { Sidebar } from './components/Sidebar';
+import { useChat } from './hooks/useChat';
+import { useNotificationPolling } from './hooks/useNotificationPolling';
 import type { Credentials } from './types';
+
+/** Какое окно открыто поверх чата. */
+type Overlay = 'none' | 'auth' | 'settings' | 'newChat';
 
 export default function App() {
   const chat = useChat();
-  const [isAuthVisible, setIsAuthVisible] = useState(!chat.isConnected);
-  const [isNewChatVisible, setIsNewChatVisible] = useState(false);
+  useNotificationPolling();
 
-  // Если не подключены — "новый чат" открывает панель учётных данных
-  const handleNewChat = () => {
-    if (!chat.isConnected) {
-      setIsAuthVisible(true);
-      return;
-    }
-    setIsNewChatVisible(true);
+  const [overlay, setOverlay] = useState<Overlay>(chat.isConnected ? 'none' : 'auth');
+
+  // Действия возвращают текст ошибки, если что-то не удалось, — тогда окно остаётся открытым
+  const handleConnect = async (credentials: Credentials): Promise<string | null> => {
+    const result = await chat.connect(credentials);
+    if (!result.ok) return result.error;
+
+    setOverlay('newChat');
+    return null;
   };
+
+  const handleCreateChat = async (phone: string): Promise<string | null> => {
+    const result = await chat.createChat(phone);
+    if (!result.ok) return result.error;
+
+    setOverlay('none');
+    return null;
+  };
+
+  const handleDisconnect = () => {
+    chat.disconnect();
+    setOverlay('auth');
+  };
+
+  const openNewChat = () => setOverlay(chat.isConnected ? 'newChat' : 'auth');
 
   return (
     <div className="app">
-      <Sidebar chat={chat} onNewChat={handleNewChat} />
+      <NavRail onOpenSettings={() => setOverlay(chat.isConnected ? 'settings' : 'auth')} />
+      <Sidebar chat={chat} onNewChat={openNewChat} />
 
       <main className="chat-area">
-        {chat.isConnected && !chat.activeChat ? (
-          <EmptyState onNewChat={handleNewChat} />
-        ) : chat.isConnected && chat.activeChat ? (
-          <ChatWindow chat={chat} />
-        ) : (
+        <AppBanner connectionError={chat.connectionError} instanceState={chat.instanceState} />
+
+        {!chat.isConnected ? (
           <EmptyState
-            onNewChat={handleNewChat}
-            hint="Введите учётные данные GREEN-API, чтобы начать работу"
+            hint="Войдите с учётными данными GREEN-API, чтобы начать общение"
+            actionLabel="Войти"
+            onAction={() => setOverlay('auth')}
           />
+        ) : chat.activeChat ? (
+          <ChatWindow key={chat.activeChat.chatId} chat={chat} />
+        ) : (
+          <EmptyState hint="Создайте чат, чтобы начать общение" actionLabel="Новый чат" onAction={openNewChat} />
         )}
       </main>
 
-      {isAuthVisible && (
+      {overlay === 'auth' && (
         <CredentialsPanel
-          isOpen={isAuthVisible}
-          isConnected={chat.isConnected}
-          onClose={() => setIsAuthVisible(false)}
-          onConnect={(creds: Credentials) => {
-            chat.connect(creds);
-            setIsAuthVisible(false);
-            setIsNewChatVisible(true);
-          }}
-          onDisconnect={() => {
-            chat.disconnect();
-            setIsAuthVisible(false);
-          }}
+          mode="auth"
+          onClose={() => setOverlay('none')}
+          onConnect={handleConnect}
+          onDisconnect={handleDisconnect}
         />
       )}
 
-      {isNewChatVisible && (
-        <NewChatModal
-          onClose={() => setIsNewChatVisible(false)}
-          onCreate={(phone) => chat.addContact(phone)}
+      {overlay === 'settings' && (
+        <CredentialsPanel
+          mode="settings"
+          idInstance={chat.idInstance}
+          onClose={() => setOverlay('none')}
+          onConnect={handleConnect}
+          onDisconnect={handleDisconnect}
         />
       )}
+
+      {overlay === 'newChat' && <NewChatModal onClose={() => setOverlay('none')} onCreate={handleCreateChat} />}
     </div>
   );
 }
