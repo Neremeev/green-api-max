@@ -2,6 +2,8 @@ import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
 import type { StateStorage } from 'zustand/middleware';
 import { GreenApiClient, GreenApiError, toUserMessage } from '../api/greenApi';
+import { describeSettings } from '../services/instanceSettings';
+import type { SettingsNotice } from '../services/instanceSettings';
 import { parseNotification } from '../services/notificationParser';
 import type { Contact, Credentials, Message } from '../types';
 import { appendMessage, applyChatEvent, patchMessage } from '../utils/contacts';
@@ -22,6 +24,12 @@ export type ChatState = {
   activeChatId: string | null;
   /** Проблема связи или учётных данных — показывается баннером. */
   connectionError: string | null;
+  /** Что не так с настройками инстанса — подсказка с кнопкой. */
+  settingsNotices: SettingsNotice[];
+  /** Кнопку из подсказки уже нажали — ждём GREEN-API. */
+  isFixingSettings: boolean;
+  /** GREEN-API не смог изменить настройки. */
+  settingsError: string | null;
 
   connect: (credentials: Credentials) => Promise<ActionResult>;
   disconnect: () => void;
@@ -32,9 +40,14 @@ export type ChatState = {
   /** Получает и обрабатывает одно уведомление. true — уведомление было. */
   receiveNotification: (signal?: AbortSignal) => Promise<boolean>;
   setConnectionError: (message: string | null) => void;
+  /** Кнопка «Включить уведомления»: меняет настройку инстанса и перечитывает подсказки. */
+  fixSettings: (notice: SettingsNotice) => Promise<void>;
 };
 
-type SessionState = Pick<ChatState, 'credentials' | 'instanceState' | 'contacts' | 'activeChatId' | 'connectionError'>;
+type SessionState = Pick<
+  ChatState,
+  'credentials' | 'instanceState' | 'contacts' | 'activeChatId' | 'connectionError' | 'settingsNotices' | 'isFixingSettings' | 'settingsError'
+>;
 
 const emptySession = (): SessionState => ({
   credentials: null,
@@ -42,6 +55,9 @@ const emptySession = (): SessionState => ({
   contacts: [],
   activeChatId: null,
   connectionError: null,
+  settingsNotices: [],
+  isFixingSettings: false,
+  settingsError: null,
 });
 
 function memoryStorage(): StateStorage {
@@ -93,21 +109,23 @@ export const useChatStore = create<ChatState>()(
         ...emptySession(),
 
         connect: async (credentials) => {
-          let instanceState: string | null = null;
-          let connectionError: string | null = null;
+          const client = new GreenApiClient(credentials);
+          const [state, settings] = await Promise.allSettled([client.getStateInstance(), client.getSettings()]);
 
-          try {
-            instanceState = await new GreenApiClient(credentials).getStateInstance();
-          } catch (error) {
+          if (state.status === 'rejected') {
             // С неверными данными работать нечем — ошибка остаётся в форме входа.
-            if (error instanceof GreenApiError && [400, 401, 403, 404].includes(error.status)) {
-              return { ok: false, error: error.message };
+            if (state.reason instanceof GreenApiError && [400, 401, 403, 404].includes(state.reason.status)) {
+              return { ok: false, error: state.reason.message };
             }
             // Сеть или лимит запросов — подключаемся, баннер опроса подскажет, что делать
-            connectionError = toUserMessage(error);
+            set({ ...emptySession(), credentials, connectionError: toUserMessage(state.reason) });
+            return { ok: true };
           }
 
-          set({ ...emptySession(), credentials, instanceState, connectionError });
+          // У нового инстанса уведомления выключены: без подсказки чат выглядит пустым
+          const notices = settings.status === 'fulfilled' ? describeSettings(settings.value) : [];
+
+          set({ ...emptySession(), credentials, instanceState: state.value, settingsNotices: notices });
           return { ok: true };
         },
 
@@ -189,6 +207,22 @@ export const useChatStore = create<ChatState>()(
 
         setConnectionError: (message) => {
           if (get().connectionError !== message) set({ connectionError: message });
+        },
+
+        fixSettings: async (notice) => {
+          const { credentials } = get();
+          if (!credentials || !notice.fix) return;
+
+          set({ isFixingSettings: true, settingsError: null });
+          const client = new GreenApiClient(credentials);
+          try {
+            await client.updateSettings(notice.fix);
+            set({ settingsNotices: describeSettings(await client.getSettings()) });
+          } catch (error) {
+            set({ settingsError: toUserMessage(error) });
+          } finally {
+            set({ isFixingSettings: false });
+          }
         },
       };
     },

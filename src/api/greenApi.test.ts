@@ -182,6 +182,34 @@ describe('GreenApiClient.getStateInstance и checkAccount', () => {
   });
 });
 
+describe('GreenApiClient.getSettings и updateSettings', () => {
+  it('читает настройки инстанса', async () => {
+    const fetchMock = stubFetch(() => json({ webhookUrl: '', incomingWebhook: 'no' }));
+
+    await expect(client.getSettings()).resolves.toEqual({ webhookUrl: '', incomingWebhook: 'no' });
+    expect(fetchMock).toHaveBeenCalledWith(`${base}/getSettings/token`, expect.any(Object));
+  });
+
+  it('отправляет только перечисленные настройки', async () => {
+    const fetchMock = stubFetch(() => json({ saveSettings: true }));
+
+    await client.updateSettings({ incomingWebhook: 'yes' });
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      `${base}/setSettings/token`,
+      expect.objectContaining({ method: 'POST', body: JSON.stringify({ incomingWebhook: 'yes' }) }),
+    );
+  });
+
+  it('GREEN-API не сохранил настройки — ошибка', async () => {
+    stubFetch(() => json({ saveSettings: false }));
+
+    await expect(client.updateSettings({ incomingWebhook: 'yes' })).rejects.toMatchObject({
+      message: 'GREEN-API не сохранил настройки. Попробуйте ещё раз.',
+    });
+  });
+});
+
 describe('GreenApiClient.deleteNotification', () => {
   it('ходит методом DELETE по адресу с receiptId', async () => {
     const fetchMock = stubFetch(() => json({ result: true, reason: '' }));

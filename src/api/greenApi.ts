@@ -34,6 +34,18 @@ export type CheckAccountResult =
   | { state: 'notFound' }
   | { state: 'unavailable'; reason: string };
 
+/** Настройки инстанса, от которых зависит, приходят ли уведомления в приложение. */
+export interface InstanceSettings {
+  /** Адрес вебхука. Для получения по HTTP API должен быть пустым. */
+  webhookUrl?: string;
+  /** Уведомления о входящих сообщениях: yes / no. У нового инстанса выключены. */
+  incomingWebhook?: string;
+  /** Уведомления о статусах отправки: delivered, read, failed. */
+  outgoingWebhook?: string;
+  /** Уведомления о смене состояния авторизации инстанса. */
+  stateWebhook?: string;
+}
+
 /** Известные ответы GREEN-API на английском — и их русский перевод. */
 const KNOWN_ERRORS: ReadonlyArray<readonly [RegExp, string]> = [
   [/custom webhook url is set/i, 'В настройках инстанса задан webhook URL. Очистите его в кабинете GREEN-API и подождите около минуты.'],
@@ -144,6 +156,23 @@ export class GreenApiClient {
       throw new GreenApiError('GREEN-API не вернул id сообщения. Повторите отправку.');
     }
     return data.idMessage;
+  }
+
+  /** Настройки инстанса: по ним видно, включены ли уведомления. */
+  async getSettings(): Promise<InstanceSettings | null> {
+    return this.request<InstanceSettings>(this.url('getSettings'));
+  }
+
+  /** Меняет только перечисленные настройки — остальные GREEN-API не трогает. */
+  async updateSettings(patch: Partial<InstanceSettings>): Promise<void> {
+    const data = await this.request<{ saveSettings?: boolean }>(this.url('setSettings'), {
+      method: 'POST',
+      headers: JSON_HEADERS,
+      body: JSON.stringify(patch),
+    });
+    if (data?.saveSettings === false) {
+      throw new GreenApiError('GREEN-API не сохранил настройки. Попробуйте ещё раз.');
+    }
   }
 
   /** Ждёт одно уведомление из очереди. null — очередь пуста. */

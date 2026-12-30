@@ -1,6 +1,13 @@
+import type { SettingsNotice } from '../services/instanceSettings';
+
 interface Props {
   connectionError: string | null;
   instanceState: string | null;
+  /** Настройки инстанса, которых не хватает, — с кнопкой, если их можно включить отсюда. */
+  notices: SettingsNotice[];
+  isFixing: boolean;
+  settingsError: string | null;
+  onFix: (notice: SettingsNotice) => void;
 }
 
 /** Что означает состояние инстанса из getStateInstance для пользователя. */
@@ -12,22 +19,51 @@ const STATE_MESSAGES: Record<string, string> = {
   pendingPassword: 'Завершите авторизацию: введите пароль двухфакторной аутентификации в кабинете GREEN-API.',
 };
 
-/** Полоса над чатом: проблема связи или состояние инстанса, пока оно не «authorized». */
-export function AppBanner({ connectionError, instanceState }: Props) {
-  if (connectionError) {
-    return (
-      <div className="app-banner app-banner-error" role="alert">
-        {connectionError}
-      </div>
-    );
-  }
+const CONSOLE_URL = 'https://console.green-api.com';
 
-  const warning = instanceState && instanceState !== 'authorized' ? STATE_MESSAGES[instanceState] : undefined;
-  if (!warning) return null;
+/** Полосы над чатом: проблемы связи, настройки инстанса, состояние инстанса. */
+export function AppBanner({ connectionError, instanceState, notices, isFixing, settingsError, onFix }: Props) {
+  const stateWarning = instanceState && instanceState !== 'authorized' ? STATE_MESSAGES[instanceState] : undefined;
 
   return (
-    <div className="app-banner app-banner-warn" role="status">
-      {warning}
-    </div>
+    <>
+      {connectionError && (
+        <div className="app-banner app-banner-error" role="alert">
+          {connectionError}
+        </div>
+      )}
+
+      {notices.map((notice) => (
+        <div key={notice.id} className={`app-banner app-banner-${notice.level}`} role={notice.level === 'error' ? 'alert' : 'status'}>
+          <span className="app-banner-text">{notice.text}</span>
+          {notice.fix ? (
+            <button
+              type="button"
+              className="banner-action"
+              onClick={() => onFix(notice)}
+              disabled={isFixing}
+            >
+              {isFixing ? 'Сохраняем…' : notice.fixLabel}
+            </button>
+          ) : (
+            <a className="banner-action" href={CONSOLE_URL} target="_blank" rel="noopener noreferrer">
+              Открыть кабинет
+            </a>
+          )}
+        </div>
+      ))}
+
+      {settingsError && (
+        <div className="app-banner app-banner-error" role="alert">
+          {settingsError}
+        </div>
+      )}
+
+      {stateWarning && (
+        <div className="app-banner app-banner-warn" role="status">
+          {stateWarning}
+        </div>
+      )}
+    </>
   );
 }

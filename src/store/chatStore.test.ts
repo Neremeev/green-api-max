@@ -14,7 +14,13 @@ const emptySession = {
   contacts: [],
   activeChatId: null,
   connectionError: null,
+  settingsNotices: [],
+  isFixingSettings: false,
+  settingsError: null,
 };
+
+/** Так выглядит новый инстанс MAX: уведомления выключены (значения из настоящего ответа getSettings). */
+const FRESH_INSTANCE_SETTINGS = { webhookUrl: '', incomingWebhook: 'no', outgoingWebhook: 'no', stateWebhook: 'no' };
 
 /** Чат, который создан по номеру и привязан к серверному id. */
 const phoneContact: Contact = { chatId: SERVER_CHAT, chatIds: [SERVER_CHAT, PHONE_CHAT], phone: PHONE, messages: [] };
@@ -300,6 +306,76 @@ describe('sendMessage и retryMessage', () => {
 
     expect(sends()).toBe(2);
     expect(useChatStore.getState().contacts[0].messages[0]).toMatchObject({ id: failedId, idMessage: 'sent-on-retry', status: 'sent' });
+  });
+});
+
+describe('настройки инстанса', () => {
+  it('новый инстанс: после входа подсказка включить уведомления', async () => {
+    stubFetch(apiRouter({ getSettings: () => json(FRESH_INSTANCE_SETTINGS) }));
+
+    await useChatStore.getState().connect(CREDS);
+
+    expect(useChatStore.getState().settingsNotices).toEqual([
+      expect.objectContaining({ id: 'incoming', level: 'error', fix: { incomingWebhook: 'yes' }, fixLabel: 'Включить уведомления' }),
+    ]);
+  });
+
+  it('настройки прочитать не удалось — вход работает, подсказок нет', async () => {
+    stubFetch(apiRouter({ getSettings: () => json({}, 429) }));
+
+    await expect(useChatStore.getState().connect(CREDS)).resolves.toEqual({ ok: true });
+
+    expect(useChatStore.getState()).toMatchObject({ credentials: CREDS, settingsNotices: [], connectionError: null });
+  });
+
+  it('кнопка включает уведомления и перечитывает настройки', async () => {
+    const settings = { ...FRESH_INSTANCE_SETTINGS };
+    const fetchMock = stubFetch(
+      apiRouter({
+        getSettings: () => json(settings),
+        setSettings: (_url, init) => {
+          Object.assign(settings, JSON.parse(String(init.body)));
+          return json({ saveSettings: true });
+        },
+      }),
+    );
+    await useChatStore.getState().connect(CREDS);
+    const notice = useChatStore.getState().settingsNotices[0];
+
+    await useChatStore.getState().fixSettings(notice);
+
+    const setCalls = fetchMock.mock.calls.filter(([url]) => String(url).includes('/setSettings/'));
+    expect(setCalls).toHaveLength(1);
+    expect(JSON.parse(String(setCalls[0][1]?.body))).toEqual({ incomingWebhook: 'yes' });
+    expect(useChatStore.getState()).toMatchObject({
+      isFixingSettings: false,
+      settingsError: null,
+      settingsNotices: [expect.objectContaining({ id: 'statuses', level: 'info', fixLabel: 'Включить статусы' })],
+    });
+  });
+
+  it('GREEN-API отказал — ошибка показана, подсказка остаётся', async () => {
+    stubFetch(apiRouter({ getSettings: () => json(FRESH_INSTANCE_SETTINGS), setSettings: () => json({ saveSettings: false }) }));
+    await useChatStore.getState().connect(CREDS);
+    const notice = useChatStore.getState().settingsNotices[0];
+
+    await useChatStore.getState().fixSettings(notice);
+
+    expect(useChatStore.getState()).toMatchObject({
+      settingsError: 'GREEN-API не сохранил настройки. Попробуйте ещё раз.',
+      isFixingSettings: false,
+    });
+    expect(useChatStore.getState().settingsNotices).toHaveLength(1);
+  });
+
+  it('выход очищает подсказки и ошибки настроек', async () => {
+    stubFetch(apiRouter({ getSettings: () => json(FRESH_INSTANCE_SETTINGS), setSettings: () => json({ saveSettings: false }) }));
+    await useChatStore.getState().connect(CREDS);
+    await useChatStore.getState().fixSettings(useChatStore.getState().settingsNotices[0]);
+
+    useChatStore.getState().disconnect();
+
+    expect(useChatStore.getState()).toMatchObject(emptySession);
   });
 });
 

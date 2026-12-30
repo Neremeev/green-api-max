@@ -20,6 +20,9 @@ export function noContent(): Response {
   return new Response(null, { status: 204 });
 }
 
+/** Настройки инстанса, при которых приложению хватает уведомлений. */
+export const SETTINGS_ON = { webhookUrl: '', incomingWebhook: 'yes', outgoingWebhook: 'yes', stateWebhook: 'yes' };
+
 export type Handler = (url: string, init: RequestInit) => Response | Promise<Response>;
 
 /** Подменяет fetch: каждый запрос уходит в handler по URL. */
@@ -29,15 +32,30 @@ export function stubFetch(handler: Handler) {
   return fetchMock;
 }
 
-type Method = 'getStateInstance' | 'checkAccount' | 'sendMessage' | 'receiveNotification' | 'deleteNotification';
+type Method =
+  | 'getStateInstance'
+  | 'checkAccount'
+  | 'sendMessage'
+  | 'receiveNotification'
+  | 'deleteNotification'
+  | 'getSettings'
+  | 'setSettings';
 
-const METHODS: Method[] = ['getStateInstance', 'checkAccount', 'sendMessage', 'receiveNotification', 'deleteNotification'];
+const METHODS: Method[] = [
+  'getStateInstance',
+  'checkAccount',
+  'sendMessage',
+  'receiveNotification',
+  'deleteNotification',
+  'getSettings',
+  'setSettings',
+];
 
 type Routes = Partial<Record<Method, Handler>>;
 
 /**
  * GREEN-API на ответах: отдельные методы можно заменить.
- * По умолчанию: инстанс авторизован, номер существует, очередь уведомлений пуста.
+ * По умолчанию: инстанс авторизован, уведомления включены, номер существует, очередь уведомлений пуста.
  */
 export function apiRouter(overrides: Routes = {}): Handler {
   let sent = 0;
@@ -48,6 +66,8 @@ export function apiRouter(overrides: Routes = {}): Handler {
     if (custom) return custom(url, init);
 
     if (route === 'getStateInstance') return json({ stateInstance: 'authorized' });
+    if (route === 'getSettings') return json(SETTINGS_ON);
+    if (route === 'setSettings') return json({ saveSettings: true });
     if (route === 'checkAccount') return json({ exist: true, chatId: '10000001' });
     if (route === 'sendMessage') return json({ idMessage: `sent-${++sent}` });
     if (route === 'receiveNotification') return noContent();

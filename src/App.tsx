@@ -49,7 +49,16 @@ export default function App() {
       <Sidebar chat={chat} onNewChat={openNewChat} />
 
       <main className="chat-area">
-        <AppBanner connectionError={chat.connectionError} instanceState={chat.instanceState} />
+        <AppBanner
+          connectionError={chat.connectionError}
+          instanceState={chat.instanceState}
+          notices={chat.settingsNotices}
+          isFixing={chat.isFixingSettings}
+          settingsError={chat.settingsError}
+          onFix={(notice) => {
+            chat.fixSettings(notice);
+          }}
+        />
 
         {!chat.isConnected ? (
           <EmptyState
